@@ -16,11 +16,12 @@ Respond ONLY with valid JSON in this exact shape, no other text:
 
 def check_compliance(draft: str) -> dict:
     raw = call_llm(COMPLIANCE_SYSTEM_PROMPT, draft, max_tokens=300)
+    cleaned = raw.strip().removeprefix("```json").removeprefix("```").removesuffix("```").strip()
     try:
-        return json.loads(raw)
+        return json.loads(cleaned)
     except json.JSONDecodeError:
-        logger.warning("Compliance agent returned non-JSON output, defaulting to pass: %r", raw)
+        logger.warning("Compliance agent returned non-JSON output: %r", raw)
         return {
-            "passed": True,
-            "notes": "Compliance check response could not be parsed; defaulting to pass for prototype.",
+            "passed": False,
+            "notes": "Compliance check response could not be parsed — flagged for manual review rather than auto-passed.",
         }
