@@ -57,14 +57,25 @@ st.title("🛡️ PS 26154 — Content Transform Console")
 st.caption("Upload source content, choose a desired output, and run the pipeline.")
 
 with st.form("transform_form"):
+    input_mode = st.radio(
+        "Source input",
+        ["Paste text", "Upload PDF"],
+        horizontal=True,
+    )
+
     col1, col2 = st.columns(2)
 
     with col1:
-        source_content = st.text_area(
-            "Source content",
-            height=220,
-            placeholder="Paste the advisory, report, threat intel, or article to transform...",
-        )
+        if input_mode == "Paste text":
+            source_content = st.text_area(
+                "Source content",
+                height=220,
+                placeholder="Paste the advisory, report, threat intel, or article to transform...",
+            )
+            pdf_file = None
+        else:
+            pdf_file = st.file_uploader("Upload PDF", type=["pdf"])
+            source_content = None
     with col2:
         output_request = st.text_area(
             "Desired output",
@@ -85,18 +96,15 @@ with st.form("transform_form"):
 # ---------------------------------------------------------------------------
 
 if submitted:
-    if not source_content.strip() or not output_request.strip():
-        st.warning("Both source content and desired output are required.")
+    missing_source = (not source_content.strip()) if input_mode == "Paste text" else (pdf_file is None)
+
+    if missing_source or not output_request.strip():
+        source_label = "source content" if input_mode == "Paste text" else "a PDF"
+        st.warning(f"Both {source_label} and desired output are required.")
     else:
-        headers = {"Content-Type": "application/json"}
+        headers = {}
         if api_key.strip():
             headers["x-api-key"] = api_key.strip()
-
-        payload = {
-            "source_content": source_content,
-            "output_request": output_request,
-            "source_type_hint": source_type_hint.strip() or None,
-        }
 
         progress = st.progress(0, text="Router: classifying source and target...")
         try:
@@ -108,12 +116,28 @@ if submitted:
             time.sleep(0.3)
             progress.progress(70, text="Drafting: writing the target artefact...")
 
-            resp = requests.post(
-                f"{api_base}/transform",
-                headers=headers,
-                json=payload,
-                timeout=120,
-            )
+            if input_mode == "Paste text":
+                resp = requests.post(
+                    f"{api_base}/transform",
+                    headers={**headers, "Content-Type": "application/json"},
+                    json={
+                        "source_content": source_content,
+                        "output_request": output_request,
+                        "source_type_hint": source_type_hint.strip() or None,
+                    },
+                    timeout=120,
+                )
+            else:
+                resp = requests.post(
+                    f"{api_base}/transform/pdf",
+                    headers=headers,
+                    files={"file": (pdf_file.name, pdf_file.getvalue(), "application/pdf")},
+                    data={
+                        "output_request": output_request,
+                        "source_type_hint": source_type_hint.strip() or "",
+                    },
+                    timeout=120,
+                )
 
             progress.progress(90, text="Compliance: checking draft...")
             time.sleep(0.2)
