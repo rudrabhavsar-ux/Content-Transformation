@@ -71,3 +71,47 @@ If `API_AUTH_KEY` is set in `.env`, add `-H "X-API-Key: your_key"` to requests.
   redeploys during the actual hackathon
 - `app/core/config.py` — add any new env-driven settings here rather than
   hardcoding values in the modules that use them
+  
+ # PS 26154 — Streamlit frontend
+
+A Streamlit UI for the FastAPI backend: paste source content and a desired
+output, run the pipeline, and see the classification, extracted facts,
+compliance notes, final artefact, and audit hash.
+
+## Setup
+
+```bash
+pip install -r requirements.txt
+streamlit run streamlit_app.py
+```
+
+Opens on **http://localhost:8501**.
+
+## Connecting to the backend
+
+1. Run the FastAPI backend from its project root:
+   ```bash
+   uvicorn app.main:app --reload
+   ```
+2. In the backend's `.env`, make sure `ALLOWED_ORIGINS` includes Streamlit's
+   origin:
+   ```bash
+   ALLOWED_ORIGINS=http://localhost:8501
+   ```
+   (restart uvicorn after changing `.env`)
+3. In the Streamlit sidebar, confirm the **API base URL** matches where your
+   backend is running (defaults to `http://localhost:8000`).
+4. If the backend has `API_AUTH_KEY` set, paste it into the sidebar's
+   **API key** field — it's sent as `x-api-key` on every request. Leave
+   blank if the backend doesn't require one.
+5. Use the **Check backend health** button in the sidebar to confirm
+   connectivity before running a transform.
+
+## Notes
+
+- The progress bar during a run is client-side feedback, not real backend
+  streaming — the FastAPI `/transform` endpoint returns the full pipeline
+  result in one response. If you later add SSE/streaming to the backend,
+  swap the `time.sleep()` placeholders for real progress events.
+- Results persist in `st.session_state` so they survive Streamlit reruns
+  (e.g. adjusting sidebar settings) until you run a new transform.
