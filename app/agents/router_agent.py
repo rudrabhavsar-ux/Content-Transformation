@@ -16,9 +16,15 @@ Respond ONLY with valid JSON in this exact shape, no other text:
 {"source_type": "...", "target_artefact": "..."}"""
 
 
+ROUTER_CONTENT_CHAR_LIMIT = 6000  # classification only needs a representative sample, not the whole document
+
+
 def classify(source_content: str, output_request: str) -> dict:
-    user_content = f"SOURCE CONTENT:\n{source_content}\n\nDESIRED OUTPUT:\n{output_request}"
-    raw = call_llm(ROUTER_SYSTEM_PROMPT, user_content, max_tokens=200, json_mode=True)
+    sample = source_content[:ROUTER_CONTENT_CHAR_LIMIT]
+    if len(source_content) > ROUTER_CONTENT_CHAR_LIMIT:
+        sample += "\n...[truncated for classification]"
+    user_content = f"SOURCE CONTENT:\n{sample}\n\nDESIRED OUTPUT:\n{output_request}"
+    raw = call_llm(ROUTER_SYSTEM_PROMPT, user_content, max_tokens=300, json_mode=True)
     parsed = parse_json_response(raw)
 
     if parsed is not None and "source_type" in parsed and "target_artefact" in parsed:
