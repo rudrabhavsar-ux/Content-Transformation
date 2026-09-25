@@ -19,3 +19,17 @@ class TransformResponse(BaseModel):
     final_output: str
     audit_id: str
     audit_hash: str
+
+
+class PdfExportRequest(BaseModel):
+    """Body for POST /export/pdf. `content` is normally a TransformResponse's
+    final_output; the rest are optional metadata shown on the report."""
+
+    content: str
+    title: str = "Generated artefact"
+    source_type: Optional[str] = None
+    target_artefact: Optional[str] = None
+    revisions: Optional[int] = None
+    compliance_notes: Optional[str] = None
+    audit_id: Optional[str] = None
+    audit_hash: Optional[str] = None

@@ -7,3 +7,7 @@ tenacity
 python-dotenv
 streamlit
 requests
+pypdf
+python-multipart
+markdown
+xhtml2pdf

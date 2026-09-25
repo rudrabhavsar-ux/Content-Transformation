@@ -2,13 +2,15 @@ import io
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from pypdf import PdfReader
 
 from app.agents import check_compliance, classify, draft_output, extract_facts
 from app.audit.audit import get_audit_entry, log_run, verify_chain
 from app.core.config import get_settings
 from app.core.logging_config import configure_logging
-from app.schemas import TransformRequest, TransformResponse
+from app.core.pdf_export import build_pdf_bytes
+from app.schemas import PdfExportRequest, TransformRequest, TransformResponse
 
 configure_logging()
 settings = get_settings()
@@ -110,6 +112,31 @@ def transform_pdf(
         )
 
     return _run_pipeline(source_content, output_request, source_type_hint)
+
+
+@app.post("/export/pdf", dependencies=[Depends(require_api_key)])
+def export_pdf(request: PdfExportRequest) -> Response:
+    """Render any transform result (or arbitrary markdown) as a downloadable PDF report."""
+    try:
+        pdf_bytes = build_pdf_bytes(
+            title=request.title,
+            content_markdown=request.content,
+            source_type=request.source_type or "",
+            target_artefact=request.target_artefact or "",
+            revisions=request.revisions,
+            compliance_notes=request.compliance_notes or "",
+            audit_id=request.audit_id or "",
+            audit_hash=request.audit_hash or "",
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not generate PDF: {exc}") from exc
+
+    filename = f"{(request.target_artefact or 'output').replace(' ', '_')}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.get("/audit/{audit_id}", dependencies=[Depends(require_api_key)])
