@@ -1,4 +1,6 @@
+import json
 import logging
+import re
 
 from groq import Groq
 from tenacity import retry, stop_after_attempt, wait_exponential
@@ -16,11 +18,25 @@ client = Groq(api_key=settings.groq_api_key, timeout=settings.groq_timeout_secon
     wait=wait_exponential(multiplier=1, min=1, max=8),
     reraise=True,
 )
-def call_llm(system_prompt: str, user_content: str, max_tokens: int = 1500) -> str:
+def call_llm(
+    system_prompt: str,
+    user_content: str,
+    max_tokens: int = 1500,
+    json_mode: bool = False,
+) -> str:
     """Single LLM call used by every agent. Keeping this in one place
     makes it easy to swap models, add retries, or add logging later.
-    Retries on transient failures (timeouts, 5xx) up to GROQ_MAX_RETRIES times."""
+    Retries on transient failures (timeouts, 5xx) up to GROQ_MAX_RETRIES times.
+
+    json_mode=True asks Groq to constrain output to a valid JSON object
+    (via response_format), for agents whose system prompt asks for JSON-only
+    output. Use this instead of relying on the model to follow a "respond
+    ONLY with JSON" instruction on its own — it frequently wraps JSON in a
+    ```json fence or adds a stray sentence even when told not to."""
     try:
+        kwargs = {}
+        if json_mode:
+            kwargs["response_format"] = {"type": "json_object"}
         response = client.chat.completions.create(
             model=settings.groq_model,
             max_tokens=max_tokens,
@@ -28,8 +44,40 @@ def call_llm(system_prompt: str, user_content: str, max_tokens: int = 1500) -> s
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_content},
             ],
+            **kwargs,
         )
         return response.choices[0].message.content
     except Exception:
         logger.exception("LLM call failed")
         raise
+
+
+def parse_json_response(raw: str | None) -> dict | None:
+    """Best-effort parsing of LLM output that's supposed to be a single JSON
+    object. Even with json_mode=True this is worth keeping as a safety net.
+    Returns None (rather than raising) if no JSON object could be recovered,
+    so callers can decide how to fail (fall back / retry / fail closed)."""
+    if not raw:
+        return None
+    text = raw.strip()
+
+    # Strip a ```json ... ``` or ``` ... ``` fence if the model added one.
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-zA-Z]*\n?", "", text)
+        text = re.sub(r"\n?```$", "", text).strip()
+
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+
+    # Last resort: grab the first {...} block in case of stray prose
+    # before/after the JSON (e.g. "Sure, here's the JSON:\n{...}").
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    if match:
+        try:
+            return json.loads(match.group(0))
+        except json.JSONDecodeError:
+            pass
+
+    return None
