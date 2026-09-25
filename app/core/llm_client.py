@@ -2,7 +2,7 @@ import json
 import logging
 import re
 
-from groq import Groq
+from groq import BadRequestError, Groq
 from tenacity import retry, stop_after_attempt, wait_exponential
 
 from app.core.config import get_settings
@@ -11,6 +11,29 @@ logger = logging.getLogger(__name__)
 
 settings = get_settings()
 client = Groq(api_key=settings.groq_api_key, timeout=settings.groq_timeout_seconds)
+
+
+def _chat_completion(system_prompt: str, user_content: str, max_tokens: int, json_mode: bool) -> str:
+    kwargs = {}
+    if json_mode:
+        kwargs["response_format"] = {"type": "json_object"}
+    response = client.chat.completions.create(
+        model=settings.groq_model,
+        max_tokens=max_tokens,
+        messages=[
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_content},
+        ],
+        **kwargs,
+    )
+    return response.choices[0].message.content
+
+
+def _is_json_validate_error(exc: BadRequestError) -> bool:
+    body = exc.body
+    if not isinstance(body, dict):
+        return False
+    return body.get("error", {}).get("code") == "json_validate_failed"
 
 
 @retry(
@@ -29,24 +52,24 @@ def call_llm(
     Retries on transient failures (timeouts, 5xx) up to GROQ_MAX_RETRIES times.
 
     json_mode=True asks Groq to constrain output to a valid JSON object
-    (via response_format), for agents whose system prompt asks for JSON-only
-    output. Use this instead of relying on the model to follow a "respond
-    ONLY with JSON" instruction on its own — it frequently wraps JSON in a
-    ```json fence or adds a stray sentence even when told not to."""
+    (via response_format). This is normally more reliable than a bare
+    "respond ONLY with JSON" instruction, but Groq's constrained decoding
+    can itself fail outright on long/complex inputs — a 400 with
+    code "json_validate_failed" instead of just returning malformed text.
+    When that happens we fall back to an unconstrained call in the same
+    attempt; parse_json_response() below handles the (possibly fenced or
+    prose-wrapped) result from that fallback."""
     try:
-        kwargs = {}
-        if json_mode:
-            kwargs["response_format"] = {"type": "json_object"}
-        response = client.chat.completions.create(
-            model=settings.groq_model,
-            max_tokens=max_tokens,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_content},
-            ],
-            **kwargs,
-        )
-        return response.choices[0].message.content
+        return _chat_completion(system_prompt, user_content, max_tokens, json_mode)
+    except BadRequestError as exc:
+        if json_mode and _is_json_validate_error(exc):
+            logger.warning(
+                "Groq JSON mode rejected the request (json_validate_failed); "
+                "retrying this attempt without response_format."
+            )
+            return _chat_completion(system_prompt, user_content, max_tokens, json_mode=False)
+        logger.exception("LLM call failed")
+        raise
     except Exception:
         logger.exception("LLM call failed")
         raise
