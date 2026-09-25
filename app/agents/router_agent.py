@@ -1,7 +1,6 @@
-import json
 import logging
 
-from app.core.llm_client import call_llm
+from app.core.llm_client import call_llm, parse_json_response
 
 logger = logging.getLogger(__name__)
 
@@ -19,10 +18,12 @@ Respond ONLY with valid JSON in this exact shape, no other text:
 
 def classify(source_content: str, output_request: str) -> dict:
     user_content = f"SOURCE CONTENT:\n{source_content}\n\nDESIRED OUTPUT:\n{output_request}"
-    raw = call_llm(ROUTER_SYSTEM_PROMPT, user_content, max_tokens=200)
-    try:
-        return json.loads(raw)
-    except json.JSONDecodeError:
-        logger.warning("Router returned non-JSON output, falling back to defaults: %r", raw)
-        # Safe fallback so a malformed classification never crashes the pipeline
-        return {"source_type": "free_form_prompt", "target_artefact": "other"}
+    raw = call_llm(ROUTER_SYSTEM_PROMPT, user_content, max_tokens=200, json_mode=True)
+    parsed = parse_json_response(raw)
+
+    if parsed is not None and "source_type" in parsed and "target_artefact" in parsed:
+        return parsed
+
+    logger.warning("Router returned unparseable output, falling back to defaults: %r", raw)
+    # Safe fallback so a malformed classification never crashes the pipeline
+    return {"source_type": "free_form_prompt", "target_artefact": "other"}
