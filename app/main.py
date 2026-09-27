@@ -64,6 +64,7 @@ def _run_pipeline(source_content: str, output_request: str, source_type_hint: st
         extracted_facts=facts,
         draft=draft,
         compliance_notes=compliance.get("notes", ""),
+        compliance_passed=compliance.get("passed", True),
         revisions=revisions,
         final_output=draft,
         audit_id=audit["audit_id"],

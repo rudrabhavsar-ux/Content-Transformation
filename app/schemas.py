@@ -15,6 +15,7 @@ class TransformResponse(BaseModel):
     extracted_facts: str
     draft: str
     compliance_notes: str
+    compliance_passed: bool
     revisions: int
     final_output: str
     audit_id: str
